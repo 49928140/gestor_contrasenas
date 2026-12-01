@@ -1,7 +1,6 @@
 import base64
 import os
 
-
 import bcrypt
 import pandas as pd
 import streamlit as st
@@ -10,7 +9,6 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 from streamlit_gsheets import GSheetsConnection
 
-
 # ---------------------------------------------------------------
 # CONFIGURACIÓN Y ESTILOS DE LA PÁGINA
 # ---------------------------------------------------------------
@@ -18,25 +16,36 @@ st.set_page_config(
     page_title="Gestor de Contraseñas", page_icon="🔒", layout="centered"
 )
 
-
 st.markdown(
     """
-<style>
-.stButton > button {
-    width: 100%;
-    border-radius: 10px;
-    padding: 0.6rem 1rem;
-    font-weight: 600;
-}
-[data-testid="stTextInput"] input { border-radius: 10px; }
-button[role="tab"] { font-weight: 600; }
-.titulo { text-align: center; font-size: 2.2rem; font-weight: 700; margin-bottom: 0; }
-.subtitulo { text-align: center; opacity: 0.7; margin-bottom: 1.5rem; }
-</style>
-""",
+    <style>
+    .stButton > button {
+        width: 100%;
+        border-radius: 10px;
+        padding: 0.6rem 1rem;
+        font-weight: 600;
+    }
+    [data-testid="stTextInput"] input {
+        border-radius: 10px;
+    }
+    button[role="tab"] {
+        font-weight: 600;
+    }
+    .titulo {
+        text-align: center;
+        font-size: 2.2rem;
+        font-weight: 700;
+        margin-bottom: 0;
+    }
+    .subtitulo {
+        text-align: center;
+        opacity: 0.7;
+        margin-bottom: 1.5rem;
+    }
+    </style>
+    """,
     unsafe_allow_html=True,
 )
-
 
 # ---------------------------------------------------------------
 # CONEXIÓN CON GOOGLE SHEETS
@@ -44,22 +53,16 @@ button[role="tab"] { font-weight: 600; }
 conn = st.connection("gsheets", type=GSheetsConnection)
 
 
-
-
 def cargar_datos():
     df = conn.read(ttl=0)
     datos = {"usuarios": {}}
-
-
     if df is None or df.empty:
         return datos
-
 
     for _, fila in df.iterrows():
         usuario = str(fila["usuario_sistema"]).strip()
         if not usuario or pd.isna(usuario) or usuario == "nan":
             continue
-
 
         if usuario not in datos["usuarios"]:
             datos["usuarios"][usuario] = {
@@ -67,7 +70,6 @@ def cargar_datos():
                 "salt_cifrado": str(fila["salt_cifrado"]),
                 "contrasenas": [],
             }
-
 
         servicio = str(fila.get("servicio", ""))
         if (
@@ -84,11 +86,7 @@ def cargar_datos():
                     ),
                 }
             )
-
-
     return datos
-
-
 
 
 def guardar_datos(datos):
@@ -117,21 +115,13 @@ def guardar_datos(datos):
                         "contrasena_cifrada": c["contrasena_cifrada"],
                     }
                 )
-
-
     df_nuevo = pd.DataFrame(filas)
     conn.update(data=df_nuevo)
-
-
 
 
 # ---------------------------------------------------------------
 # SEGURIDAD Y OPERACIONES DE CONTRASEÑAS
 # ---------------------------------------------------------------
-
-
-
-
 def derivar_clave(contrasena_maestra, salt):
     kdf = PBKDF2HMAC(
         algorithm=hashes.SHA256(),
@@ -140,8 +130,6 @@ def derivar_clave(contrasena_maestra, salt):
         iterations=480_000,
     )
     return base64.urlsafe_b64encode(kdf.derive(contrasena_maestra.encode()))
-
-
 
 
 def registrar_usuario(nombre, contrasena_maestra):
@@ -154,18 +142,14 @@ def registrar_usuario(nombre, contrasena_maestra):
             "La contraseña maestra debe tener al menos 8 caracteres.",
         )
 
-
     datos = cargar_datos()
     if nombre in datos["usuarios"]:
         return False, "Ese nombre de usuario ya existe."
-
 
     hash_maestra = bcrypt.hashpw(
         contrasena_maestra.encode(), bcrypt.gensalt()
     ).decode()
     salt = base64.b64encode(os.urandom(16)).decode()
-
-
     datos["usuarios"][nombre] = {
         "hash_maestra": hash_maestra,
         "salt_cifrado": salt,
@@ -173,8 +157,6 @@ def registrar_usuario(nombre, contrasena_maestra):
     }
     guardar_datos(datos)
     return True, "Usuario registrado correctamente."
-
-
 
 
 def iniciar_sesion(nombre, contrasena_maestra):
@@ -188,8 +170,6 @@ def iniciar_sesion(nombre, contrasena_maestra):
         return None
     salt = base64.b64decode(usuario["salt_cifrado"])
     return Fernet(derivar_clave(contrasena_maestra, salt))
-
-
 
 
 def agregar_contrasena(
@@ -207,15 +187,11 @@ def agregar_contrasena(
     guardar_datos(datos)
 
 
-
-
 def obtener_contrasenas(nombre):
     datos = cargar_datos()
     if nombre in datos["usuarios"]:
         return datos["usuarios"][nombre]["contrasenas"]
     return []
-
-
 
 
 def eliminar_contrasena(nombre, indice):
@@ -227,6 +203,19 @@ def eliminar_contrasena(nombre, indice):
         guardar_datos(datos)
 
 
+# NUEVA FUNCIÓN: cambiar la contraseña de un servicio
+def cambiar_contrasena(nombre, fernet, indice, nueva_contrasena):
+    datos = cargar_datos()
+    if nombre in datos["usuarios"] and 0 <= indice < len(
+        datos["usuarios"][nombre]["contrasenas"]
+    ):
+        cifrada = fernet.encrypt(nueva_contrasena.encode()).decode()
+        datos["usuarios"][nombre]["contrasenas"][indice][
+            "contrasena_cifrada"
+        ] = cifrada
+        guardar_datos(datos)
+        return True
+    return False
 
 
 def descifrar(fernet, token):
@@ -234,8 +223,6 @@ def descifrar(fernet, token):
         return fernet.decrypt(token.encode()).decode()
     except InvalidToken:
         return "[no se pudo descifrar]"
-
-
 
 
 # ---------------------------------------------------------------
@@ -246,7 +233,6 @@ if "usuario_actual" not in st.session_state:
 if "fernet" not in st.session_state:
     st.session_state.fernet = None
 
-
 st.markdown(
     '<div class="titulo">🔒 Gestor de Contraseñas</div>', unsafe_allow_html=True
 )
@@ -255,16 +241,13 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-
 # ----- Sin sesión iniciada: login y registro -----
 if st.session_state.usuario_actual is None:
     with st.container(border=True):
         st.subheader("¡Bienvenido!")
         st.caption("Ingresá a tu gestor de contraseñas.")
 
-
         tab_login, tab_registro = st.tabs(["Iniciar sesión", "Registrarse"])
-
 
         with tab_login:
             usuario = st.text_input(
@@ -286,7 +269,6 @@ if st.session_state.usuario_actual is None:
                     st.rerun()
                 else:
                     st.error("Usuario o contraseña incorrectos")
-
 
         with tab_registro:
             nuevo_usuario = st.text_input(
@@ -320,12 +302,10 @@ if st.session_state.usuario_actual is None:
                     else:
                         st.error(mensaje)
 
-
 # ----- Con sesión iniciada: panel principal -----
 else:
     usuario = st.session_state.usuario_actual
     fernet = st.session_state.fernet
-
 
     st.sidebar.write(f"Sesión iniciada como **{usuario}**")
     if st.sidebar.button("Cerrar sesión"):
@@ -333,12 +313,12 @@ else:
         st.session_state.fernet = None
         st.rerun()
 
-
     with st.container(border=True):
         st.subheader("Agregar contraseña")
         servicio = st.text_input("Servicio", placeholder="Ej: Instagram")
         usuario_servicio = st.text_input("Usuario del servicio")
         password = st.text_input("Contraseña del servicio", type="password")
+
         if st.button("Guardar"):
             if servicio and usuario_servicio and password:
                 agregar_contrasena(
@@ -349,16 +329,14 @@ else:
             else:
                 st.warning("Completá todos los campos")
 
-
     st.subheader("Mis contraseñas")
     guardadas = obtener_contrasenas(usuario)
+
     if not guardadas:
         st.info("Todavía no guardaste ninguna contraseña.")
     else:
         for i, item in enumerate(guardadas):
-            with st.expander(
-                f"{item['servicio']} — {item['usuario']}"
-            ):
+            with st.expander(f"{item['servicio']} — {item['usuario']}"):
                 if st.toggle("Mostrar contraseña", key=f"ver_{i}"):
                     pass_descifrada = descifrar(
                         fernet, item["contrasena_cifrada"]
@@ -366,7 +344,29 @@ else:
                     st.code(pass_descifrada)
                 else:
                     st.write("••••••••")
+
+                # NUEVO: botón para cambiar la contraseña del servicio
+                with st.popover("Cambiar contraseña"):
+                    nueva = st.text_input(
+                        "Nueva contraseña",
+                        type="password",
+                        key=f"nueva_{i}",
+                    )
+                    confirmar_nueva = st.text_input(
+                        "Confirmar nueva contraseña",
+                        type="password",
+                        key=f"confirmar_nueva_{i}",
+                    )
+                    if st.button("Guardar cambio", key=f"cambiar_{i}"):
+                        if not nueva:
+                            st.warning("Escribí la nueva contraseña")
+                        elif nueva != confirmar_nueva:
+                            st.error("Las contraseñas no coinciden")
+                        else:
+                            cambiar_contrasena(usuario, fernet, i, nueva)
+                            st.success("Contraseña actualizada")
+                            st.rerun()
+
                 if st.button("Eliminar", key=f"del_{i}"):
                     eliminar_contrasena(usuario, i)
                     st.rerun()
-
